@@ -10,7 +10,6 @@ env:
   ECR_REPOSITORY: resume-reviewer-repo
   ECS_CLUSTER: resume-cluster
   ECS_SERVICE: resume-service
-  CONTAINER_NAME: resume-reviewer
 
 jobs:
   deploy:
@@ -20,28 +19,38 @@ jobs:
 
       - uses: aws-actions/configure-aws-credentials@v6
         with:
-          aws-access-key-id: ${{ secrets.Access_key_ID }}
-          aws-secret-access-key: ${{ secrets.Secret_access_key }}
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.AWS_REGION }}
 
       - id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Build and push image
+      - name: Build and push images
         id: image
         env:
-          IMAGE: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
+          REPO: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}
         run: |
-          docker build -t "$IMAGE" .
-          docker push "$IMAGE"
-          echo "uri=$IMAGE" >> "$GITHUB_OUTPUT"
+          docker build -t "$REPO:${{ github.sha }}" .
+          docker push "$REPO:${{ github.sha }}"
+          docker build -t "$REPO:nginx-${{ github.sha }}" ./nginx
+          docker push "$REPO:nginx-${{ github.sha }}"
+          echo "app=$REPO:${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          echo "nginx=$REPO:nginx-${{ github.sha }}" >> "$GITHUB_OUTPUT"
+
+      - id: taskdef-app
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: .aws/task-definition.json
+          container-name: resume-reviewer
+          image: ${{ steps.image.outputs.app }}
 
       - id: taskdef
         uses: aws-actions/amazon-ecs-render-task-definition@v1
         with:
-          task-definition: .aws/task-definition.json
-          container-name: ${{ env.CONTAINER_NAME }}
-          image: ${{ steps.image.outputs.uri }}
+          task-definition: ${{ steps.taskdef-app.outputs.task-definition }}
+          container-name: nginx
+          image: ${{ steps.image.outputs.nginx }}
 
       - uses: aws-actions/amazon-ecs-deploy-task-definition@v2
         with:
